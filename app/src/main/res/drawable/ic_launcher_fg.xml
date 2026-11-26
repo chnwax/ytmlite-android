@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Biały pierścień + trójkąt "play" na niebieskim tle (proporcje jak ikona na PC). Widoczne koło maski: r=36 wokół (54,54). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.3"
+        android:pathData="M54,34.4a19.6,19.6 0 1,1 -0.01,0z" />
+    <path android:fillColor="#FFF4F4F4"
+        android:pathData="M47.2,44.2L47.2,63.8L63.7,54z" />
+</vector>
