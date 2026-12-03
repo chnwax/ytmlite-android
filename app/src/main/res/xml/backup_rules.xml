@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8–11: te same wykluczenia co w data_extraction_rules.xml (sesja Google, pobrane utwory). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="auth.xml" />
+    <exclude domain="root" path="app_webview/" />
+    <exclude domain="external" path="Muzyka/" />
+</full-backup-content>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+. Ciasteczka sesji Google (auth.xml i baza ciasteczek WebView) to pełny dostęp do konta,
+  więc nie trafiają ani do kopii w chmurze, ani na nowy telefon — tam loguje się od nowa.
+  Pobrane utwory (setki MB) nie trafiają do kopii w chmurze: przekroczenie limitu 25 MB
+  blokowało całą kopię aplikacji. Przy przenoszeniu na nowy telefon przechodzą normalnie.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="auth.xml" />
+        <exclude domain="root" path="app_webview/" />
+        <exclude domain="external" path="Muzyka/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="auth.xml" />
+        <exclude domain="root" path="app_webview/" />
+    </device-transfer>
+</data-extraction-rules>

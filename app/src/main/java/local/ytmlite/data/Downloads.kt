@@ -9,10 +9,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import local.ytmlite.net.Item
 import local.ytmlite.net.Kind
+import local.ytmlite.player.Playback
 import org.json.JSONObject
 import java.io.File
 
@@ -86,6 +88,8 @@ object Downloads {
                     save()
                 } catch (e: Exception) {
                     state[id] = FAILED
+                    // Wcześniej porażka była cicha — ikona po prostu wracała do „pobierz".
+                    withContext(Dispatchers.Main) { Playback.say("Nie udało się pobrać: ${it.title}") }
                 }
             }
         }

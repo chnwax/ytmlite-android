@@ -50,6 +50,8 @@ class Parser {
                         "musicCarouselShelfRenderer" -> carousel(v)
                         "gridRenderer" -> { header(v.o("header").o("gridHeaderRenderer").o("title").text(), null, null); walk(v.o("items")); walk(v.o("continuations")) }
                         "musicCardShelfRenderer" -> card(v)
+                        // własna playlista: YouTube owija nagłówek w wersję edytowalną (cudze playlisty i albumy jej nie mają)
+                        "musicEditablePlaylistDetailHeaderRenderer" -> { r.editable = true; walk(v) }
                         "musicResponsiveHeaderRenderer", "musicDetailHeaderRenderer" -> pageHeader(v, false)
                         "musicImmersiveHeaderRenderer", "musicVisualHeaderRenderer" -> pageHeader(v, true)
                         "likeButtonRenderer" -> if (r.like == 0) r.like = if (v.o("likeStatus").s() == "LIKE") 1 else 2

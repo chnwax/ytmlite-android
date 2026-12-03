@@ -199,16 +199,32 @@ object Yt {
         }
         val st = j.o("playabilityStatus").o("status").s()
         if (st != "OK") { visitor = null; throw IOException(j.o("playabilityStatus").o("reason").s() ?: st ?: "Utwór niedostępny") }
+        pickAudioUrl(j.o("streamingData").o("adaptiveFormats") as? JSONArray ?: JSONArray())
+            ?: throw IOException("Brak strumienia audio")
+    }
+
+    /**
+     * Najlepszy strumień AAC (plik .m4a działa wszędzie, także w Pobranych). Kolejność ważności:
+     * 1) nie-DRC — wariant „isDrc" ma ściśniętą dynamikę (głośniej, ale płasko), więc bierzemy go
+     *    tylko, gdy nie ma innego; 2) domyślna ścieżka audio (nie dubbing); 3) najwyższy bitrate.
+     * Kodek ograniczony do mp4a: EC-3/AC-3 w kontenerze mp4 nie zdekoduje się na wielu telefonach
+     * (stąd dawne sztywne preferowanie itag 140). Bez konta 140 (AAC ~128 kb/s) zwykle wygrywa jak dotąd.
+     */
+    internal fun pickAudioUrl(formats: JSONArray): String? {
         var best: String? = null
-        var bestRate = -1L
-        for (f in j.o("streamingData").o("adaptiveFormats").arr()) {
-            val url = f.o("url").s() ?: continue
-            if (f.o("mimeType").s()?.startsWith("audio/mp4") != true) continue
-            val o = f as JSONObject
-            val rate = if (o.optInt("itag") == 140) Long.MAX_VALUE else o.optLong("bitrate")
-            if (rate > bestRate) { bestRate = rate; best = url }
+        var bestKey = Long.MIN_VALUE
+        for (k in 0 until formats.length()) {
+            val f = formats.optJSONObject(k) ?: continue
+            val url = f.optString("url").takeIf { it.isNotEmpty() } ?: continue
+            val mime = f.optString("mimeType")
+            if (!mime.startsWith("audio/mp4") || "mp4a" !in mime) continue
+            val drc = f.optBoolean("isDrc", false)
+            val track = f.optJSONObject("audioTrack")
+            val defaultTrack = track == null || track.optBoolean("audioIsDefault", true)
+            val key = (if (drc) 0L else 1L shl 42) + (if (defaultTrack) 1L shl 41 else 0L) + f.optLong("bitrate").coerceIn(0, (1L shl 40) - 1)
+            if (key > bestKey) { bestKey = key; best = url }
         }
-        best ?: throw IOException("Brak strumienia audio")
+        return best
     }
 
     // ---------- playlisty (synchronizacja nastrojów) ----------
@@ -224,6 +240,62 @@ object Yt {
     suspend fun playlistRemove(playlistId: String, videoId: String, setVideoId: String) {
         call("browse/edit_playlist", JSONObject().put("playlistId", playlistId)
             .put("actions", JSONArray().put(JSONObject().put("action", "ACTION_REMOVE_VIDEO").put("removedVideoId", videoId).put("setVideoId", setVideoId))))
+    }
+
+    // ---------- dodawanie do playlist ----------
+    /** Playlista, do której konto może dopisywać. [contains] tylko gdy YouTube to poda (WEB_REMIX zwykle nie podaje). */
+    class PlOption(val id: String, val title: String, val contains: Boolean, val thumb: String? = null, val count: String? = null)
+
+    /** Lista własnych (edytowalnych) playlist – jak okno „Zapisz w playliście” w YT Music (z okładkami). */
+    suspend fun addToPlaylistOptions(videoId: String?): List<PlOption> {
+        val body = JSONObject()
+        if (videoId != null) body.put("videoIds", JSONArray().put(videoId)) else body.put("excludeWatchLater", true)
+        val j = call("playlist/get_add_to_playlist", body)
+        val out = ArrayList<PlOption>()
+        fun walk(e: Any?) {
+            when (e) {
+                is JSONObject -> {
+                    val r = e.optJSONObject("playlistAddToOptionRenderer")
+                    if (r != null) {
+                        val id = r.o("playlistId").s()
+                        val t = r.o("title").text()
+                        // największa miniatura (Thumb() i tak przeskaluje adres do potrzebnego rozmiaru)
+                        val th = r.o("thumbnailRenderer").o("musicThumbnailRenderer").o("thumbnail").o("thumbnails").arr()
+                            .lastOrNull()?.o("url").s()?.let { if (it.startsWith("//")) "https:$it" else it }
+                        if (id != null && t != null) out.add(PlOption(id, t, r.o("containsSelectedVideos").s() == "ALL", th, r.o("shortBylineText").text()))
+                    } else for (k in e.keys()) walk(e.opt(k))
+                }
+                is JSONArray -> for (i in 0 until e.length()) walk(e.opt(i))
+            }
+        }
+        walk(j)
+        return out
+    }
+
+    /**
+     * Dopisuje utwory paczkami po 100, pomijając te, które już są w playliście
+     * (WEB_REMIX ignoruje DEDUPE_OPTION_SKIP i dodaje duplikat, więc sprawdzamy sami). Zwraca liczbę dodanych.
+     */
+    suspend fun playlistAddMany(playlistId: String, videoIds: List<String>): Int {
+        val have = playlistAll("VL$playlistId").filter { it.setVideoId != null }.mapNotNullTo(HashSet()) { it.videoId }
+        val todo = videoIds.distinct().filter { it !in have }
+        var added = 0
+        for (chunk in todo.chunked(100)) {
+            val a = JSONArray()
+            for (v in chunk) a.put(JSONObject().put("action", "ACTION_ADD_VIDEO").put("addedVideoId", v).put("dedupeOption", "DEDUPE_OPTION_SKIP"))
+            val j = call("browse/edit_playlist", JSONObject().put("playlistId", playlistId).put("actions", a))
+            added += j.o("playlistEditResults").arr().count { it.o("playlistEditVideoAddedResultData") != null }
+        }
+        return added
+    }
+
+    /** Nowa playlista od razu z utworami. privacy: PRIVATE / UNLISTED / PUBLIC. */
+    suspend fun createPlaylistWith(title: String, privacy: String, videoIds: List<String>): String? {
+        val first = videoIds.take(100)
+        val id = call("playlist/create", JSONObject().put("title", title).put("privacyStatus", privacy)
+            .put("videoIds", JSONArray(first))).o("playlistId").s() ?: return null
+        if (videoIds.size > 100) playlistAddMany(id, videoIds.drop(100))
+        return id
     }
 
     /** Wszystkie elementy playlisty (z kontynuacjami). */

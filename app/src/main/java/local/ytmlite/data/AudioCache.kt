@@ -92,6 +92,9 @@ object AudioCache {
                 Yt.http.newCall(req).execute().use { r ->
                     if (r.code == 403) throw IOException("Serwer odrzucił strumień (403)")
                     if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                    // Dalszy kawałek musi przyjść jako 206; pełna odpowiedź 200 zapisana pod przesunięciem
+                    // nadpisałaby plik od środka i zostawiła uszkodzony utwór w pamięci podręcznej.
+                    if (a > 0 && r.code != 206) throw IOException("Serwer zignorował zakres bajtów (HTTP ${r.code})")
                     val data = r.body!!.bytes()
                     val total = if (r.code == 206) r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: data.size.toLong() else data.size.toLong()
                     return data to total

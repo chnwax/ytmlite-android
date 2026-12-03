@@ -6,6 +6,7 @@ import local.ytmlite.data.Downloads
 import local.ytmlite.data.Moods
 import local.ytmlite.net.Auth
 import local.ytmlite.player.Playback
+import local.ytmlite.ui.SearchState
 
 class App : Application() {
     override fun onCreate() {
@@ -15,6 +16,7 @@ class App : Application() {
         Downloads.init(this)
         Moods.init(this)
         Playback.init(this)
+        SearchState.init(this)
         if (Auth.has) Moods.sync()
     }
 }

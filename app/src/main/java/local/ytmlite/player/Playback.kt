@@ -62,6 +62,8 @@ object Playback {
     private var orig: List<Item>? = null
     private var radioing = false
     private var fails = 0
+    private var netRetries = 0
+    private var restoring = false
     private var ticker: Job? = null
 
     // szybkie oznaczanie
@@ -101,6 +103,29 @@ object Playback {
         future?.let { MediaController.releaseFuture(it) }
         future = null
         playing = false
+        buffering = false
+        restoring = false
+    }
+
+    /**
+     * Sterowanie, które przeżyje zamknięcie serwisu. Po pauzie i usunięciu aplikacji z ostatnich
+     * system zamyka PlaybackService, ale proces (a z nim kolejka) często zostaje — mini odtwarzacz
+     * pokazywał wtedy utwór, a przyciski nic nie robiły, bo `player` był już null. Teraz kolejka
+     * wraca do nowego serwisu w tym samym miejscu i dopiero potem wykonuje się akcja.
+     */
+    private fun withPlayer(action: (ExoPlayer) -> Unit) {
+        player?.let { action(it); return }
+        if (restoring || index !in queue.indices) return
+        restoring = true
+        val items = queue.map(::mediaItem)
+        val start = index
+        val pos = positionMs
+        ensure { p ->
+            restoring = false
+            p.setMediaItems(items, start, pos)
+            p.prepare()
+            action(p)
+        }
     }
 
     private fun mediaItem(it: Item): MediaItem = MediaItem.Builder()
@@ -126,6 +151,8 @@ object Playback {
 
     fun playItem(page: PageState, it: Item) {
         if (it.grey || it.videoId == null) return
+        // dotknięcie bieżącego utworu pauzuje / wznawia (wcześniej zaczynało go od początku)
+        if (now?.videoId == it.videoId) { toggle(); return }
         if (page.collection) {
             var songs = page.playSongs()
             var idx = songs.indexOf(it)
@@ -201,7 +228,7 @@ object Playback {
         index = player?.currentMediaItemIndex ?: index
     }
 
-    fun jump(i: Int) { val p = player ?: return; if (i in queue.indices) { p.seekTo(i, 0); p.play() } }
+    fun jump(i: Int) { if (i in queue.indices) withPlayer { p -> p.seekTo(i, 0); p.play() } }
 
     fun startRadio(it: Item) { setQueue(listOf(it), 0, null); radio(it, false); say("Radio: ${it.title}") }
 
@@ -233,19 +260,29 @@ object Playback {
 
     // ---------------- sterowanie ----------------
 
-    fun toggle() { val p = player ?: return; if (p.isPlaying) p.pause() else { if (p.playbackState == Player.STATE_IDLE) p.prepare(); p.play() } }
-    fun seek(ms: Long) { player?.seekTo(ms); positionMs = ms }
+    fun toggle() = withPlayer { p ->
+        if (p.isPlaying) p.pause()
+        else {
+            // Ręczne „odtwórz" po błędzie sieci zaczyna próby od nowa.
+            netRetries = 0
+            if (p.playbackState == Player.STATE_IDLE) p.prepare()
+            p.play()
+        }
+    }
+
+    fun seek(ms: Long) { positionMs = ms; withPlayer { it.seekTo(ms) } }
 
     fun next() {
-        val p = player ?: return
         if (tagMode) { tagNext(); return }
-        if (p.hasNextMediaItem()) p.seekToNextMediaItem() else handleEnd()
+        withPlayer { p -> if (p.hasNextMediaItem()) p.seekToNextMediaItem() else handleEnd() }
     }
 
-    fun prev() {
-        val p = player ?: return
+    fun prev() = withPlayer { p ->
         if (p.currentPosition > 4000 || !p.hasPreviousMediaItem()) p.seekTo(0) else p.seekToPreviousMediaItem()
     }
+
+    /** Lustrzane do toggleShuffle(), ale bez przetasowania — np. „Losowo" w Pobranych. */
+    fun setShuffleEnabled(on: Boolean) { shuffle = on; save() }
 
     fun toggleShuffle() {
         shuffle = !shuffle
@@ -319,7 +356,7 @@ object Playback {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             playing = isPlaying
-            if (isPlaying) { fails = 0; startTicker() }
+            if (isPlaying) { fails = 0; netRetries = 0; error = null; startTicker() }
             val p = player ?: return
             if (isPlaying && tagSeek && tagFromMid && p.duration > 20_000) { tagSeek = false; p.seekTo((p.duration * 0.3).toLong()) }
         }
@@ -331,8 +368,24 @@ object Playback {
         }
 
         override fun onPlayerError(e: PlaybackException) {
-            error = e.cause?.message ?: e.message ?: "Błąd odtwarzania"
             val p = player ?: return
+            // Brak sieci to nie wina utworu. Wcześniej taki błąd przeskakiwał do pięciu kolejnych
+            // utworów w kilka sekund i gubił miejsce w kolejce. Teraz ten sam utwór jest ponawiany
+            // z rosnącą przerwą, a po wyczerpaniu prób czeka na ręczne „odtwórz".
+            if (isNetworkFailure(e)) {
+                if (netRetries < NET_RETRY_DELAYS.size) {
+                    val wait = NET_RETRY_DELAYS[netRetries++]
+                    error = "Brak połączenia z internetem — ponowię za ${wait / 1000} s"
+                    scope.launch {
+                        delay(wait)
+                        if (player === p && p.playbackState == Player.STATE_IDLE) { p.prepare(); p.play() }
+                    }
+                } else {
+                    error = "Brak połączenia z internetem. Naciśnij odtwórz, aby spróbować ponownie."
+                }
+                return
+            }
+            error = e.cause?.message ?: e.message ?: "Błąd odtwarzania"
             if (++fails < 5 && p.hasNextMediaItem()) scope.launch { delay(1200); p.seekToNextMediaItem(); p.prepare(); p.play() }
         }
     }
@@ -355,7 +408,7 @@ object Playback {
     fun startTagging(page: PageState) = scope.launch {
         if (tagMode) return@launch
         if (page.hasMore) { say("Wczytywanie całej playlisty…"); page.loadAll() }
-        val untagged = page.songs().filter { Moods.get(it.videoId) < 0 }
+        val untagged = page.ownSongs().filter { Moods.get(it.videoId) < 0 } // bez sugestii spod playlisty
         if (untagged.isEmpty()) { say("Wszystkie utwory mają już nastrój"); return@launch }
         tagMode = true
         tagPage = page
@@ -384,4 +437,25 @@ object Playback {
     }
 
     @Suppress("unused") private fun kindCheck(it: Item) = it.kind == Kind.Song
+
+    private val NET_RETRY_DELAYS = longArrayOf(2_000, 4_000, 8_000, 15_000, 30_000, 30_000)
+}
+
+/** Czy błąd odtwarzania wynika z braku sieci (a nie z samego utworu). */
+fun isNetworkFailure(error: Throwable?): Boolean {
+    var cause = error
+    var depth = 0
+    while (cause != null && depth++ < 10) {
+        if (cause is java.net.UnknownHostException || cause is java.net.ConnectException ||
+            cause is java.net.SocketTimeoutException || cause is java.net.NoRouteToHostException ||
+            cause is java.net.SocketException
+        ) return true
+        if (cause is PlaybackException && (
+                cause.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    cause.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                )
+        ) return true
+        cause = cause.cause
+    }
+    return false
 }

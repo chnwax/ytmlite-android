@@ -4,7 +4,9 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
+import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -18,6 +20,10 @@ import local.ytmlite.data.AudioCache
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
 
+    // ResolvingDataSource i DefaultMediaSourceFactory są w Media3 oznaczone jako @UnstableApi
+    // (API może się zmienić między wersjami). Używamy ich świadomie — adnotacja to potwierdza
+    // i przywraca działanie lintu, który wcześniej kończył się błędem.
+    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         // ytm://a/<videoId> -> plik z cache/pobranych (pobierany w wątku ładowania ExoPlayera)

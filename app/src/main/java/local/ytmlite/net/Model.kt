@@ -47,6 +47,8 @@ class Result {
     var shuffleId: String? = null
     var like = 0
     var loggedIn: Boolean? = null
+    /** Własna playlista użytkownika (nagłówek musicEditablePlaylistDetailHeaderRenderer) — można z niej usuwać. */
+    var editable = false
     var chips: List<Chip>? = null
 }
 

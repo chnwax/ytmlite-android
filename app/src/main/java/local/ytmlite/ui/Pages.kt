@@ -39,6 +39,8 @@ class PageState(val endpoint: String, val body: JSONObject, title: String = "") 
     var filter by mutableIntStateOf(0)
     var fixedTitle = false
     var moodMask by mutableIntStateOf(0)
+    /** Własna playlista — w menu utworu jest „Usuń z playlisty". */
+    var editable by mutableStateOf(false)
 
     val collection get() = browseId?.let { it.startsWith("VL") || it.startsWith("MPRE") || it == "FEmusic_history" } == true
     val isAlbum get() = browseId?.startsWith("MPRE") == true
@@ -47,7 +49,17 @@ class PageState(val endpoint: String, val body: JSONObject, title: String = "") 
     val bigHeader get() = query == null && (banner != null || browseId?.let { it.startsWith("VL") || it.startsWith("MPRE") } == true)
 
     fun songs(): List<Item> = items.filter { it.kind == Kind.Song && !it.grey && it.videoId != null }
-    fun playSongs(): List<Item> = if (moodsOn && moodMask != 0) songs().filter { Moods.match(it.videoId, moodMask) } else songs()
+
+    /**
+     * Utwory należące do playlisty — bez sekcji „Sugerowane" pod nią. Wpisy playlisty mają
+     * setVideoId, sugestie nie; album (bez setVideoId w ogóle) zwraca wszystkie utwory.
+     */
+    fun ownSongs(): List<Item> {
+        val all = songs()
+        return if (all.any { it.setVideoId != null }) all.filter { it.setVideoId != null } else all
+    }
+
+    fun playSongs(): List<Item> = if (moodsOn && moodMask != 0) ownSongs().filter { Moods.match(it.videoId, moodMask) } else songs()
 
     suspend fun load(more: Boolean = false): Result? {
         if (loading) return null
@@ -67,6 +79,7 @@ class PageState(val endpoint: String, val body: JSONObject, title: String = "") 
                 radioId = r.radioId ?: radioId
                 shuffleId = r.shuffleId ?: shuffleId
                 if (!r.chips.isNullOrEmpty()) chips = r.chips!!
+                editable = r.editable
             }
             for (it in r.items) {
                 if (it.kind == Kind.Song) {
