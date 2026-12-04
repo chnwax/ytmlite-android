@@ -80,6 +80,7 @@ import kotlinx.coroutines.withContext
 import local.ytmlite.data.Moods
 import local.ytmlite.net.Auth
 import local.ytmlite.player.Playback
+import local.ytmlite.update.UpdateUi
 
 @Composable
 fun AppRoot() {
@@ -87,6 +88,7 @@ fun AppRoot() {
     val ctx = LocalContext.current
 
     LaunchedEffect(Auth.signedIn) { if (Auth.signedIn) Library.load() }
+    LaunchedEffect(Unit) { UpdateUi.checkOnStart(ctx) }
     LaunchedEffect(Playback.tagMode) { if (Playback.tagMode) { Nav.playerOpen = true; Nav.sheet = false } }
 
     // akcent z okładki grającego utworu
@@ -135,6 +137,7 @@ fun AppRoot() {
             PlayerScreen()
         }
         AddToPlaylistSheet()
+        UpdateDialog()
     }
 }
 

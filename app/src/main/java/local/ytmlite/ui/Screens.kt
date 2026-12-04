@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -96,6 +97,7 @@ import local.ytmlite.net.Item
 import local.ytmlite.net.Kind
 import local.ytmlite.net.Yt
 import local.ytmlite.player.Playback
+import local.ytmlite.update.UpdateUi
 import java.util.Calendar
 
 // ---------------- bloki listy (karuzele kart, wiersze, nagłówki) ----------------
@@ -552,6 +554,7 @@ fun LibraryScreen() {
             }
         }
         item {
+            val ctx = LocalContext.current
             val tiles = listOf(
                 Triple("Polubione", Icons.Default.Favorite) { Nav.go(Screen.Page(PageState.browse("VLLM", "Polubione"))) },
                 Triple("Albumy", Icons.Default.Album) { Nav.go(Screen.Page(PageState.browse("FEmusic_liked_albums", "Albumy").also { it.fixedTitle = true })) },
@@ -559,6 +562,7 @@ fun LibraryScreen() {
                 Triple("Historia", Icons.Default.History) { Nav.go(Screen.Page(PageState.browse("FEmusic_history", "Historia").also { it.fixedTitle = true })) },
                 Triple("Pobrane", Icons.Default.DownloadDone) { Nav.go(Screen.Downloads) },
                 Triple("Kolejka", Icons.AutoMirrored.Filled.QueueMusic) { if (Playback.now != null) { Nav.playerTab = 0; Nav.playerOpen = true; Nav.sheet = true } },
+                Triple("Aktualizacje", Icons.Default.SystemUpdate) { UpdateUi.checkNow(ctx) { Playback.say(it) } },
             )
             Column(Modifier.padding(horizontal = 8.dp)) {
                 tiles.forEach { (t, ic, act) -> Tile(t, ic, Modifier.fillMaxWidth(), act) }
